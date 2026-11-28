@@ -1,0 +1,31 @@
+name: CI Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-all-packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test SolGuard x402 Worker (10 tests)
+        working-directory: packages/solguard-x402-worker
+        run: npm test
+
+      - name: Test CCTP V2 Payout Router (5 tests)
+        working-directory: packages/cctp-v2-payout-router
+        run: npm test
+
+      - name: Test & Build PerpPulse Solana Devnet Terminal (6 tests + Vite build)
+        working-directory: packages/perppulse-solana-devnet
+        run: |
+          npm ci
+          npm test
+          npm run build
