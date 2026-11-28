@@ -1,0 +1,17 @@
+{
+  "name": "solguard-mcp-bridge",
+  "version": "1.0.0",
+  "description": "Zero-dependency MCP (Model Context Protocol) stdio bridge connecting Claude, Cursor, and AI agents to SolGuard x402 v2.0 paid Solana/Base security & DeFi APIs",
+  "type": "module",
+  "bin": {
+    "solguard-mcp": "./bin/solguard-mcp.mjs"
+  },
+  "scripts": {
+    "start": "node bin/solguard-mcp.mjs",
+    "test": "node --test test/mcp.test.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

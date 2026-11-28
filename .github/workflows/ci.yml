@@ -19,6 +19,10 @@ jobs:
         working-directory: packages/solguard-x402-worker
         run: npm test
 
+      - name: Test SolGuard MCP Bridge (4 tests)
+        working-directory: packages/solguard-mcp-bridge
+        run: npm test
+
       - name: Test CCTP V2 Payout Router (5 tests)
         working-directory: packages/cctp-v2-payout-router
         run: npm test
