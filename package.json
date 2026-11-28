@@ -1,0 +1,15 @@
+{
+  "name": "circleflow-cctp-v2-router",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CircleFlow — Multichain Circle CCTP V2 Fast-Transfer, Hooks & Agentic USDC Payout Router (Solana, Base, Arc, Ethereum, Arbitrum)",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test tests/cctp.test.mjs",
+    "probe": "node src/cctp-client.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
