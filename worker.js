@@ -1,25 +1,36 @@
 /**
- * x402 v2 Pay-Per-Call USDC Micro-API (Cloudflare Worker & Node.js compatible).
+ * SolGuard x402 v2 Pay-Per-Call Tri-Asset Micro-API (Cloudflare Worker & Node.js compatible).
  *
- * Upgraded based on live Coinbase x402 Bazaar demand analysis (Nov 2026):
- *   - /v1/token-verdict         ($0.015 USDC) — Solana & Base pre-trade token safety verdict
- *   - /v1/web-read              ($0.004 USDC) — SSRF-safe URL/HTML -> clean Markdown
- *   - /v1/security/prompt-check ($0.005 USDC) — Prompt-injection & wallet-drain risk check
- *   - /v1/security/deps         ($0.005 USDC) — Live OSV.dev package CVE advisory lookup
- *   - /v1/json/repair           ($0.005 USDC) — Broken LLM JSON repair
+ * 10 Production Zero-Upstream-Cost Endpoints (Solana USDC + Solana USDT + Base USDC):
+ *   1. POST /v1/token-verdict           ($0.015) — Solana & Base pre-trade token safety verdict
+ *   2. POST /v1/solana/pm-amm-edge      ($0.010) — Black-Scholes N(d2) vs pm-AMM edge + Kelly sizing
+ *   3. POST /v1/wallet/risk-screen      ($0.008) — Pre-sign wallet & calldata drainer detector
+ *   4. POST /v1/cctp/quote              ($0.006) — Live Circle CCTP V2 Fast/Standard quote + bytes32
+ *   5. POST /v1/market/spot-median      ($0.005) — 3-Venue Median Spot Oracle (Coinbase+Kraken+DEX)
+ *   6. POST /v1/security/prompt-check   ($0.005) — Prompt-injection & wallet-drain risk scanner
+ *   7. POST /v1/security/deps           ($0.005) — Live OSV.dev package CVE advisory lookup
+ *   8. POST /v1/json/repair             ($0.005) — Broken LLM JSON deterministic repair
+ *   9. POST /v1/web-read                ($0.004) — SSRF-safe URL/HTML -> clean Markdown
+ *  10. POST /v1/text/extract-structured ($0.004) — Sub-ms entity extractor (wallets/URLs/USD/dates)
  *
- * Includes full x402 v2 `extensions.bazaar` discovery schemas for automatic cataloguing
- * on Coinbase x402 Bazaar & PayAPI Market.
+ * Auto-Discovery Endpoints (Free):
+ *   GET / · GET /health · GET /.well-known/x402.json · GET /.well-known/agent.json
+ *   GET /mcp.json · GET /openapi.json
  *
- * SAFETY: Receive-only PUBLIC Base wallet address (`USDC_WALLET_ADDRESS`). Zero private keys.
+ * SAFETY: Receive-only PUBLIC wallet addresses only. Zero private keys.
  */
 
 import {
   checkPackageAdvisories,
   checkPromptInjection,
+  evaluatePmAmmEdge,
   evaluateTokenVerdict,
+  extractStructuredEntities,
+  getSpotMedian,
+  quoteCctpV2Route,
   readWebToMarkdown,
   repairJson,
+  screenWalletTransaction,
 } from "./tools.js";
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -30,7 +41,7 @@ const SOLANA_MAINNET_CAIP2 = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 export const PAID_ROUTES = {
   "/v1/token-verdict": {
     method: "POST",
-    priceAtomic: "15000", // 0.015 USDC
+    priceAtomic: "15000",
     priceUsd: "$0.015",
     category: "verification",
     description:
@@ -43,30 +54,87 @@ export const PAID_ROUTES = {
         address: { type: "string", description: "Solana SPL mint or Base ERC-20 address" },
       },
     },
-    exampleInput: {
-      chain: "solana",
-      address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    },
+    exampleInput: { chain: "solana", address: SOLANA_USDC },
   },
-  "/v1/web-read": {
+  "/v1/solana/pm-amm-edge": {
     method: "POST",
-    priceAtomic: "4000", // 0.004 USDC
-    priceUsd: "$0.004",
-    category: "tools",
+    priceAtomic: "10000",
+    priceUsd: "$0.010",
+    category: "defi",
     description:
-      "Fetch a public URL (or pass raw HTML) and return clean, token-optimized Markdown + title/description metadata.",
+      "Black-Scholes N(d2) binary option fair probability vs Solana pm-AMM price edge + Quarter-Kelly sizing using live 3-venue spot oracle.",
     inputSchema: {
       type: "object",
+      required: ["asset", "strike", "endTs", "ammYesPrice"],
       properties: {
-        url: { type: "string", description: "Public https:// URL to read" },
-        html: { type: "string", description: "Optional raw HTML to convert directly" },
+        asset: { type: "string", enum: ["SOL", "BTC", "ETH"] },
+        strike: { type: "number" },
+        direction: { type: "string", enum: ["above", "below"] },
+        endTs: { type: "number" },
+        ammYesPrice: { type: "number" },
+        iv: { type: "number" },
       },
     },
-    exampleInput: { url: "https://example.com" },
+    exampleInput: { asset: "SOL", strike: 75, direction: "below", endTs: 1796371200, ammYesPrice: 0.35 },
+  },
+  "/v1/wallet/risk-screen": {
+    method: "POST",
+    priceAtomic: "8000",
+    priceUsd: "$0.008",
+    category: "verification",
+    description:
+      "Pre-sign address & EVM calldata risk screener detecting unlimited ERC-20 approvals, setApprovalForAll drains, and burn/invalid address traps.",
+    inputSchema: {
+      type: "object",
+      required: ["to"],
+      properties: {
+        chain: { type: "string", enum: ["evm", "base", "solana"] },
+        to: { type: "string" },
+        calldata: { type: "string" },
+      },
+    },
+    exampleInput: {
+      chain: "base",
+      to: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      calldata: "0x095ea7b30000000000000000000000000000000000000000000000000000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    },
+  },
+  "/v1/cctp/quote": {
+    method: "POST",
+    priceAtomic: "6000",
+    priceUsd: "$0.006",
+    category: "defi",
+    description:
+      "Live Circle CCTP V2 Fast vs Standard cross-chain USDC fee quote, live Fast-Burn allowance, and canonical bytes32 recipient encoding.",
+    inputSchema: {
+      type: "object",
+      required: ["source", "dest", "amountUsdc"],
+      properties: {
+        source: { type: "string", enum: ["solana", "base", "arbitrum", "optimism", "ethereum", "polygon", "avalanche"] },
+        dest: { type: "string", enum: ["solana", "base", "arbitrum", "optimism", "ethereum", "polygon", "avalanche"] },
+        amountUsdc: { type: "number" },
+        recipient: { type: "string" },
+      },
+    },
+    exampleInput: { source: "solana", dest: "base", amountUsdc: 500 },
+  },
+  "/v1/market/spot-median": {
+    method: "POST",
+    priceAtomic: "5000",
+    priceUsd: "$0.005",
+    category: "data",
+    description:
+      "Manipulation-resistant 3-venue median spot price oracle (Coinbase + Kraken + Solana DEX) with spread-bps outlier detection.",
+    inputSchema: {
+      type: "object",
+      required: ["asset"],
+      properties: { asset: { type: "string", enum: ["SOL", "BTC", "ETH"] } },
+    },
+    exampleInput: { asset: "SOL" },
   },
   "/v1/security/prompt-check": {
     method: "POST",
-    priceAtomic: "5000", // 0.005 USDC
+    priceAtomic: "5000",
     priceUsd: "$0.005",
     category: "verification",
     description:
@@ -80,7 +148,7 @@ export const PAID_ROUTES = {
   },
   "/v1/security/deps": {
     method: "POST",
-    priceAtomic: "5000", // 0.005 USDC
+    priceAtomic: "5000",
     priceUsd: "$0.005",
     category: "verification",
     description:
@@ -98,7 +166,7 @@ export const PAID_ROUTES = {
   },
   "/v1/json/repair": {
     method: "POST",
-    priceAtomic: "5000", // 0.005 USDC
+    priceAtomic: "5000",
     priceUsd: "$0.005",
     category: "tools",
     description:
@@ -109,6 +177,36 @@ export const PAID_ROUTES = {
       properties: { text: { type: "string" } },
     },
     exampleInput: { text: '```json\n{"status": "ok", "count": 3,}\n```' },
+  },
+  "/v1/web-read": {
+    method: "POST",
+    priceAtomic: "4000",
+    priceUsd: "$0.004",
+    category: "tools",
+    description:
+      "Fetch a public URL (or pass raw HTML) and return clean, token-optimized Markdown + title/description metadata.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "Public https:// URL to read" },
+        html: { type: "string", description: "Optional raw HTML to convert directly" },
+      },
+    },
+    exampleInput: { url: "https://example.com" },
+  },
+  "/v1/text/extract-structured": {
+    method: "POST",
+    priceAtomic: "4000",
+    priceUsd: "$0.004",
+    category: "tools",
+    description:
+      "Sub-millisecond deterministic extractor pulling Solana/EVM addresses, URLs, emails, USD amounts, and ISO dates from raw text.",
+    inputSchema: {
+      type: "object",
+      required: ["text"],
+      properties: { text: { type: "string" } },
+    },
+    exampleInput: { text: "Pay $250 to 0x4269b4AF231dF30d27e942b64eeB09E323D71930 by 2026-12-05" },
   },
 };
 
@@ -189,14 +287,14 @@ function decodePaymentPayload(paymentHeader) {
   try {
     candidates.push(atob(trimmed));
   } catch {
-    // Not base64-encoded JSON; ignore.
+    // Not base64; ignore.
   }
   for (const raw of candidates) {
     try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") return parsed;
     } catch {
-      // Not valid JSON; try next candidate.
+      // Not valid JSON; try next.
     }
   }
   return null;
@@ -279,6 +377,50 @@ async function verifyPaymentWithFacilitator(paymentHeader, requirement, facilita
   return { valid: false, reason: lastReason };
 }
 
+function buildMcpManifest(origin) {
+  return {
+    schema_version: "mcp-x402-1.0",
+    name: "solguard-x402-tools",
+    version: "2.0.0",
+    payment_protocol: "x402-v2",
+    tools: Object.entries(PAID_ROUTES).map(([routePath, meta]) => ({
+      name: routePath.replace(/^\/v1\//, "").replace(/[^a-z0-9]+/gi, "_"),
+      endpoint: `${origin}${routePath}`,
+      method: meta.method,
+      price_usdc: meta.priceUsd,
+      description: meta.description,
+      inputSchema: meta.inputSchema,
+    })),
+  };
+}
+
+function buildOpenApiSpec(origin) {
+  const paths = {};
+  for (const [routePath, meta] of Object.entries(PAID_ROUTES)) {
+    paths[routePath] = {
+      post: {
+        summary: meta.description,
+        tags: [meta.category],
+        "x-x402-price-usd": meta.priceUsd,
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: meta.inputSchema, example: meta.exampleInput } },
+        },
+        responses: {
+          200: { description: "Verified x402 response" },
+          402: { description: "Payment Required (x402 v2 PAYMENT-REQUIRED header)" },
+        },
+      },
+    };
+  }
+  return {
+    openapi: "3.1.0",
+    info: { title: "SolGuard x402 v2 Agent Utility API", version: "2.0.0" },
+    servers: [{ url: origin }],
+    paths,
+  };
+}
+
 export async function handleRequest(request, env = {}, fetchImpl = globalThis.fetch) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/$/, "") || "/";
@@ -305,11 +447,39 @@ export async function handleRequest(request, env = {}, fetchImpl = globalThis.fe
     facilitatorUrl: env.X402_FACILITATOR_URL || "https://x402.org/facilitator",
   };
 
+  if (path === "/mcp.json") {
+    return jsonResponse(buildMcpManifest(url.origin));
+  }
+  if (path === "/openapi.json") {
+    return jsonResponse(buildOpenApiSpec(url.origin));
+  }
+  if (path === "/.well-known/agent.json") {
+    return jsonResponse({
+      name: "SolGuard x402 Agent Utility Suite",
+      version: "2.0.0",
+      url: url.origin,
+      capabilities: { x402: true, mcp: `${url.origin}/mcp.json`, openapi: `${url.origin}/openapi.json` },
+      skills: Object.entries(PAID_ROUTES).map(([p, m]) => ({
+        id: p,
+        category: m.category,
+        price_usdc: m.priceUsd,
+        description: m.description,
+      })),
+    });
+  }
+
   if (path === "/" || path === "/health" || path === "/.well-known/x402.json") {
     return jsonResponse({
-      name: "SolGuard — Solana & Base Agent Safety + Web-Read x402 API",
+      name: "SolGuard — Solana & Base Agent Safety, DeFi & Utility x402 API (10 Paid Endpoints)",
+      version: "2.0.0",
       status: "ok",
       protocol: "x402-v2",
+      discovery: {
+        x402: `${url.origin}/.well-known/x402.json`,
+        agent_card: `${url.origin}/.well-known/agent.json`,
+        mcp: `${url.origin}/mcp.json`,
+        openapi: `${url.origin}/openapi.json`,
+      },
       payments: {
         solana_usdc: cfg.solanaPayTo
           ? { network: cfg.solanaNetwork, asset: cfg.solanaAsset, payTo: cfg.solanaPayTo }
@@ -384,6 +554,14 @@ export async function handleRequest(request, env = {}, fetchImpl = globalThis.fe
     let result;
     if (path === "/v1/token-verdict") {
       result = await evaluateTokenVerdict(body, fetchImpl);
+    } else if (path === "/v1/solana/pm-amm-edge") {
+      result = await evaluatePmAmmEdge(body, fetchImpl);
+    } else if (path === "/v1/wallet/risk-screen") {
+      result = screenWalletTransaction(body);
+    } else if (path === "/v1/cctp/quote") {
+      result = await quoteCctpV2Route(body, fetchImpl);
+    } else if (path === "/v1/market/spot-median") {
+      result = await getSpotMedian(body, fetchImpl);
     } else if (path === "/v1/web-read") {
       result = await readWebToMarkdown(body, fetchImpl);
     } else if (path === "/v1/security/prompt-check") {
@@ -392,6 +570,8 @@ export async function handleRequest(request, env = {}, fetchImpl = globalThis.fe
       result = await checkPackageAdvisories(body, fetchImpl);
     } else if (path === "/v1/json/repair") {
       result = repairJson(body.text);
+    } else if (path === "/v1/text/extract-structured") {
+      result = extractStructuredEntities(body.text);
     }
 
     return jsonResponse(result, 200, {
