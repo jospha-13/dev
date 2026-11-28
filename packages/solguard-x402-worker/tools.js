@@ -422,3 +422,328 @@ export function repairJson(rawInput) {
     data: parsed,
   };
 }
+
+/**
+ * 6. 3-Venue Manipulation-Resistant Median Spot Oracle (Coinbase + Kraken + Solana DEX)
+ */
+const SPOT_ASSETS = {
+  SOL: { symbol: "SOL/USD", cb: "SOL-USD", kr: "SOLUSD", mint: "So11111111111111111111111111111111111111112", iv: 0.78 },
+  BTC: { symbol: "BTC/USD", cb: "BTC-USD", kr: "XBTUSD", mint: "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", iv: 0.54 },
+  ETH: { symbol: "ETH/USD", cb: "ETH-USD", kr: "ETHUSD", mint: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", iv: 0.64 },
+};
+
+function calcMedian(vals) {
+  const s = vals.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  if (!s.length) return null;
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function normCdf(x) {
+  const sign = x < 0 ? -1 : 1;
+  const absX = Math.abs(x) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * absX);
+  const y =
+    1 -
+    (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t) *
+      Math.exp(-absX * absX);
+  return 0.5 * (1 + sign * y);
+}
+
+export async function getSpotMedian({ asset = "SOL" } = {}, fetchImpl = globalThis.fetch) {
+  const key = String(asset).toUpperCase();
+  const cfg = SPOT_ASSETS[key];
+  if (!cfg) throw new Error("Supported assets: 'SOL', 'BTC', 'ETH'.");
+
+  const venues = [];
+  const [cb, kr, dex] = await Promise.all([
+    fetchImpl(`https://api.coinbase.com/v2/prices/${cfg.cb}/spot`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => Number(j?.data?.amount))
+      .catch(() => null),
+    fetchImpl(`https://api.kraken.com/0/public/Ticker?pair=${cfg.kr}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        const k = Object.keys(j?.result || {})[0];
+        const t = k ? j.result[k] : null;
+        return t ? (Number(t.b?.[0]) + Number(t.a?.[0])) / 2 : null;
+      })
+      .catch(() => null),
+    fetchImpl(`https://api.dexscreener.com/latest/dex/tokens/${cfg.mint}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        const p = (j?.pairs || [])
+          .filter((x) => x.chainId === "solana" && x.baseToken?.address === cfg.mint && Number(x.priceUsd) > 0)
+          .sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0))[0];
+        return p ? Number(p.priceUsd) : null;
+      })
+      .catch(() => null),
+  ]);
+
+  if (Number.isFinite(cb) && cb > 0) venues.push({ venue: "coinbase", price: cb });
+  if (Number.isFinite(kr) && kr > 0) venues.push({ venue: "kraken", price: kr });
+  if (Number.isFinite(dex) && dex > 0) venues.push({ venue: "solana_dex", price: dex });
+
+  const prices = venues.map((v) => v.price);
+  const med = calcMedian(prices);
+  if (med === null) throw new Error(`All spot oracle venues unavailable for ${key}.`);
+
+  const spreadBps =
+    prices.length >= 2 ? Math.round(((Math.max(...prices) - Math.min(...prices)) / med) * 10_000) : 0;
+
+  return {
+    asset: key,
+    symbol: cfg.symbol,
+    median_price_usd: Number(med.toFixed(4)),
+    spread_bps: spreadBps,
+    outlier_warning: spreadBps > 50,
+    venue_count: venues.length,
+    venues,
+    timestamp_utc: new Date().toISOString(),
+  };
+}
+
+/**
+ * 7. Solana pm-AMM Black-Scholes N(d2) Binary Option Fair-Value & Edge Engine
+ */
+export async function evaluatePmAmmEdge(
+  { asset = "SOL", strike, direction = "above", endTs, ammYesPrice, iv, spotPrice } = {},
+  fetchImpl = globalThis.fetch
+) {
+  const key = String(asset).toUpperCase();
+  const cfg = SPOT_ASSETS[key];
+  if (!cfg) throw new Error("Supported assets: 'SOL', 'BTC', 'ETH'.");
+  const K = Number(strike);
+  const pAmm = Number(ammYesPrice);
+  if (!Number.isFinite(K) || K <= 0) throw new Error("Invalid 'strike' price.");
+  if (!Number.isFinite(pAmm) || pAmm <= 0 || pAmm >= 1) {
+    throw new Error("'ammYesPrice' must be strictly between 0 and 1.");
+  }
+  const dir = String(direction).toLowerCase() === "below" ? "below" : "above";
+  const spot =
+    Number.isFinite(Number(spotPrice)) && Number(spotPrice) > 0
+      ? Number(spotPrice)
+      : (await getSpotMedian({ asset: key }, fetchImpl)).median_price_usd;
+
+  const now = Math.floor(Date.now() / 1000);
+  const secsLeft = Math.max(Number(endTs) - now, 0);
+  const vol = Number.isFinite(Number(iv)) && Number(iv) >= 0.05 ? Number(iv) : cfg.iv;
+
+  let fairYes;
+  if (secsLeft <= 0) {
+    fairYes = dir === "above" ? (spot >= K ? 1 : 0) : spot <= K ? 1 : 0;
+  } else {
+    const T = secsLeft / (365 * 86400);
+    const d2 = (Math.log(spot / K) - 0.5 * vol * vol * T) / (vol * Math.sqrt(T));
+    const pAbove = normCdf(d2);
+    fairYes = dir === "above" ? pAbove : 1 - pAbove;
+  }
+
+  const edgeYes = fairYes - pAmm;
+  const absEdge = Math.abs(edgeYes);
+  const signal = absEdge <= 0.025 ? "HOLD" : edgeYes > 0 ? "BUY_YES" : "BUY_NO";
+  const targetProb = signal === "BUY_YES" ? fairYes : 1 - fairYes;
+  const targetPrice = signal === "BUY_YES" ? pAmm : 1 - pAmm;
+  const quarterKelly =
+    signal === "HOLD" ? 0 : Number(Math.min(((targetProb - targetPrice) / (1 - targetPrice)) * 0.25, 0.15).toFixed(4));
+
+  return {
+    asset: key,
+    spot_usd: spot,
+    strike_usd: K,
+    direction: dir,
+    seconds_left: secsLeft,
+    implied_vol: vol,
+    amm_yes_prob: Number(pAmm.toFixed(4)),
+    fair_yes_prob: Number(fairYes.toFixed(4)),
+    edge_yes_bps: Math.round(edgeYes * 10_000),
+    signal,
+    quarter_kelly_fraction: quarterKelly,
+    fee_hurdle_bps: 200,
+  };
+}
+
+/**
+ * 8. Live Circle CCTP V2 Fast vs Standard Transfer Quoter + EVM bytes32 Encoder
+ */
+const CCTP_DOMAINS = {
+  ethereum: { id: 0, kind: "evm", fastSecs: 18, stdSecs: 960 },
+  avalanche: { id: 1, kind: "evm", fastSecs: 8, stdSecs: 15 },
+  optimism: { id: 2, kind: "evm", fastSecs: 14, stdSecs: 960 },
+  arbitrum: { id: 3, kind: "evm", fastSecs: 14, stdSecs: 960 },
+  solana: { id: 5, kind: "solana", fastSecs: 10, stdSecs: 25 },
+  base: { id: 6, kind: "evm", fastSecs: 14, stdSecs: 960 },
+  polygon: { id: 7, kind: "evm", fastSecs: 12, stdSecs: 30 },
+};
+
+export async function quoteCctpV2Route(
+  { source = "solana", dest = "base", amountUsdc = 100, recipient } = {},
+  fetchImpl = globalThis.fetch
+) {
+  const src = CCTP_DOMAINS[String(source).toLowerCase()];
+  const dst = CCTP_DOMAINS[String(dest).toLowerCase()];
+  if (!src || !dst) {
+    throw new Error(`Unsupported CCTP chains. Supported: ${Object.keys(CCTP_DOMAINS).join(", ")}`);
+  }
+  const amount = Number(amountUsdc);
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error("'amountUsdc' must be > 0.");
+
+  let fastBps = 0;
+  let stdBps = 0;
+  let allowance = null;
+  if (src.id !== dst.id) {
+    const [feesRes, allowRes] = await Promise.all([
+      fetchImpl(`https://iris-api.circle.com/v2/burn/USDC/fees/${src.id}/${dst.id}`),
+      fetchImpl("https://iris-api.circle.com/v2/fastBurn/USDC/allowance").catch(() => null),
+    ]);
+    if (feesRes.ok) {
+      const list = await feesRes.json();
+      const fast = list.find((r) => Number(r.finalityThreshold) <= 1000);
+      const std = list.find((r) => Number(r.finalityThreshold) >= 2000);
+      fastBps = fast ? Number(fast.minimumFee) : 1;
+      stdBps = std ? Number(std.minimumFee) : 0;
+    } else {
+      fastBps = 1;
+    }
+    if (allowRes && allowRes.ok) {
+      const a = await allowRes.json();
+      allowance = a.allowance ?? null;
+    }
+  }
+
+  let recipientBytes32 = null;
+  if (recipient && dst.kind === "evm" && /^0x[a-fA-F0-9]{40}$/.test(String(recipient).trim())) {
+    recipientBytes32 = "0x" + String(recipient).trim().slice(2).toLowerCase().padStart(64, "0");
+  }
+
+  const fastFee = Number(((amount * fastBps) / 10_000).toFixed(6));
+  const stdFee = Number(((amount * stdBps) / 10_000).toFixed(6));
+
+  return {
+    protocol: "circle-cctp-v2",
+    source_domain: src.id,
+    dest_domain: dst.id,
+    amount_usdc: amount,
+    recipient_bytes32: recipientBytes32,
+    fast_burn_allowance_usdc: allowance,
+    fast_transfer: {
+      min_finality_threshold: 1000,
+      fee_bps: fastBps,
+      fee_usdc: fastFee,
+      net_usdc: Number((amount - fastFee).toFixed(6)),
+      est_seconds: src.id === dst.id ? 1 : src.fastSecs,
+    },
+    standard_transfer: {
+      min_finality_threshold: 2000,
+      fee_bps: stdBps,
+      fee_usdc: stdFee,
+      net_usdc: Number((amount - stdFee).toFixed(6)),
+      est_seconds: src.id === dst.id ? 1 : src.stdSecs,
+    },
+  };
+}
+
+/**
+ * 9. Pre-Sign Wallet Address & Calldata Risk Screener
+ */
+const DANGEROUS_EVM_SELECTORS = [
+  { selector: "0x095ea7b3", name: "ERC20.approve", checkUnlimited: true },
+  { selector: "0xa22cb465", name: "ERC721/1155.setApprovalForAll", checkUnlimited: false },
+  { selector: "0xd505accf", name: "EIP2612.permit", checkUnlimited: true },
+];
+
+export function screenWalletTransaction({ chain = "evm", to = "", calldata = "" } = {}) {
+  const normChain = String(chain).toLowerCase();
+  const target = String(to || "").trim();
+  const data = String(calldata || "").trim().toLowerCase();
+  const flags = [];
+  let risk = 0;
+
+  if (!target) throw new Error("Missing required field: 'to' (destination address).");
+
+  if (normChain === "solana") {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(target)) {
+      risk += 90;
+      flags.push("invalid_solana_base58_address");
+    }
+    if (target === "11111111111111111111111111111111") {
+      risk += 40;
+      flags.push("system_program_direct_target");
+    }
+  } else {
+    if (!/^0x[a-fA-F0-9]{40}$/.test(target)) {
+      risk += 90;
+      flags.push("invalid_evm_address");
+    }
+    if (/^0x0{40}$/i.test(target) || /^0x0{36}dead$/i.test(target)) {
+      risk += 95;
+      flags.push("burn_or_zero_address");
+    }
+    if (data.startsWith("0x") && data.length >= 10) {
+      const sel = data.slice(0, 10);
+      const match = DANGEROUS_EVM_SELECTORS.find((s) => s.selector === sel);
+      if (match) {
+        if (match.name.includes("setApprovalForAll") && data.endsWith("1")) {
+          risk += 85;
+          flags.push("dangerous_setApprovalForAll_enabled");
+        } else if (match.checkUnlimited && data.includes("ffffffffffffffffffffffff")) {
+          risk += 80;
+          flags.push(`unlimited_allowance:${match.name}`);
+        } else {
+          risk += 25;
+          flags.push(`approval_call:${match.name}`);
+        }
+      }
+    }
+  }
+
+  const bounded = Math.min(100, risk);
+  return {
+    chain: normChain,
+    to: target,
+    risk_score: bounded,
+    verdict: bounded >= 70 ? "BLOCK" : bounded >= 25 ? "CAUTION" : "SAFE",
+    flags,
+  };
+}
+
+/**
+ * 10. Zero-LLM Deterministic Structured Entity Extractor
+ */
+export function extractStructuredEntities(rawText) {
+  if (typeof rawText !== "string" || !rawText.trim()) {
+    throw new Error("Missing required field: 'text' (non-empty string).");
+  }
+  const text = rawText.slice(0, 200_000);
+  const uniq = (arr) => [...new Set(arr)];
+  const evmAddresses = uniq(text.match(/\b0x[a-fA-F0-9]{40}\b/g) || []);
+  const urls = uniq(text.match(/https?:\/\/[^\s"'<>)\]]+/gi) || []);
+  const emails = uniq(text.match(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g) || []);
+  const usdAmounts = uniq(text.match(/\$\d[\d,]*(?:\.\d{1,4})?[kKmMbB]?\b/g) || []);
+  const isoDates = uniq(text.match(/\b20\d{2}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?\b/g) || []);
+  const solanaCandidates = uniq(
+    (text.match(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g) || []).filter(
+      (s) => !evmAddresses.includes(s) && /[A-Z]/.test(s) && /[a-z]/.test(s) && /\d/.test(s)
+    )
+  );
+
+  return {
+    char_length: text.length,
+    entities: {
+      solana_addresses: solanaCandidates,
+      evm_addresses: evmAddresses,
+      urls,
+      emails,
+      usd_amounts: usdAmounts,
+      iso_dates: isoDates,
+    },
+    total_extracted:
+      solanaCandidates.length +
+      evmAddresses.length +
+      urls.length +
+      emails.length +
+      usdAmounts.length +
+      isoDates.length,
+  };
+}
+

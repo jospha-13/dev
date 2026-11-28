@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test SolGuard x402 Worker (10 tests)
+      - name: Test SolGuard x402 Worker (16 tests)
         working-directory: packages/solguard-x402-worker
         run: npm test
 
