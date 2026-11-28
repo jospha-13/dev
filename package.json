@@ -1,0 +1,13 @@
+{
+  "name": "x402-agent-utility-api",
+  "version": "1.0.0",
+  "description": "Zero-dependency x402 Pay-Per-Call USDC Micro-API for AI Agents (Cloudflare Workers + Node.js compatible)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test api.test.js",
+    "deploy": "npx wrangler deploy"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,14 @@
+name = "x402-agent-utility-api"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# SAFE: Receive-only PUBLIC wallet addresses. NEVER put private keys here!
+SOLANA_WALLET_ADDRESS = "7E1wB862XAQSTx6NFeJzAFCoUrz4Bb8NrenB5w45JqoY"
+SOLANA_X402_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+SOLANA_USDC_ASSET = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+SOLANA_USDT_ASSET = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+USDC_WALLET_ADDRESS = "0x4269b4AF231dF30d27e942b64eeB09E323D71930"
+X402_NETWORK = "eip155:8453"
+X402_ASSET = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+X402_FACILITATOR_URL = "https://x402.org/facilitator"
