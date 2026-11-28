@@ -64,9 +64,9 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Load synced Devnet market registry
+  // Load synced Devnet market registry (works on root or /dev/ GitHub Pages subpath)
   useEffect(() => {
-    fetch("/markets-registry.json")
+    fetch(`${import.meta.env.BASE_URL}markets-registry.json`)
       .then((r) => r.json())
       .then((data: MarketsRegistry) => {
         setRegistry(data);
