@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Developer Starter Kits — SolGuard x402 v2 &amp; PerpPulse Solana Quant</title>
+  <meta name="description" content="Production-tested Solana, x402 v2, MCP, and prediction-market developer starter kits with 31/31 passing unit tests." />
+  <style>
+    :root { --bg:#0b0e11; --panel:#12161c; --surf:#171d26; --bdr:rgba(255,255,255,.09); --fg:#f1f5f9; --mut:#94a3b8; --yes:#10b981; --amb:#f59e0b; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:var(--bg); color:var(--fg); font:14px/1.6 Inter, -apple-system, BlinkMacSystemFont, sans-serif; padding:24px; }
+    .wrap { max-width:1100px; margin:0 auto; display:flex; flex-direction:column; gap:20px; }
+    .bar, .card { background:var(--panel); border:1px solid var(--bdr); border-radius:12px; padding:20px 22px; }
+    .bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .nav { display:flex; gap:8px; flex-wrap:wrap; }
+    .btn { background:var(--surf); border:1px solid var(--bdr); color:var(--fg); padding:8px 14px; border-radius:8px; text-decoration:none; font-size:12px; font-weight:600; display:inline-block; cursor:pointer; }
+    .btn-yes { background:var(--yes); color:#032217; border:none; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:18px; }
+    .price { font-family:ui-monospace, monospace; font-size:24px; font-weight:700; color:var(--yes); }
+    .mono { font-family:ui-monospace, monospace; font-size:12px; }
+    .mut { color:var(--mut); font-size:13px; }
+    ul { padding-left:18px; margin:12px 0; color:var(--mut); display:flex; flex-direction:column; gap:6px; font-size:13px; }
+    .box { background:var(--bg); border:1px solid var(--bdr); border-radius:9px; padding:12px; margin-top:12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="bar">
+      <div>
+        <h1 style="font-size:20px">Solana &amp; x402 Production Developer Kits</h1>
+        <div class="mut">Ship in 5 minutes · Zero server bills · 31/31 automated unit tests passing · MIT open core</div>
+      </div>
+      <nav class="nav">
+        <a class="btn" href="../">PerpPulse Demo</a>
+        <a class="btn" href="../x402/">SolGuard API</a>
+        <a class="btn" href="../cctp/">CCTP V2 Router</a>
+        <a class="btn" href="https://github.com/jospha-13/dev" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </nav>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+          <h2 style="font-size:17px">SolGuard x402 v2.0 Pro Starter Kit</h2>
+          <span class="price">$29</span>
+        </div>
+        <p class="mut" style="margin-top:6px">Deploy 10 pay-per-call AI agent APIs on Cloudflare Workers Free Tier accepting Solana USDC, Solana USDT &amp; Base USDC.</p>
+        <ul>
+          <li><strong>10 Zero-Upstream-Cost Endpoints:</strong> Token rug verdict, pm-AMM Black-Scholes edge, pre-sign drainer screen, live CCTP V2 quote, 3-venue median spot oracle, prompt firewall, OSV CVE audit, JSON repair, web-to-Markdown, entity extractor.</li>
+          <li><strong>Native MCP Bridge Included:</strong> Plug straight into Claude Desktop, Cursor &amp; Windsurf (`4/4` tests).</li>
+          <li><strong>1-File Standalone Bundle + 16/16 Worker Tests:</strong> Ready to paste into Cloudflare Dashboard in 60 seconds.</li>
+          <li><strong>Zero Private Keys:</strong> Receive-only public wallet settlement.</li>
+        </ul>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+          <a class="btn btn-yes" href="https://github.com/jospha-13/dev/tree/solguard-x402" target="_blank" rel="noreferrer">Inspect Source &amp; Docs ↗</a>
+          <button class="btn" onclick="copyWallet('sol')">Pay $29 USDC (Solana)</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+          <h2 style="font-size:17px">PerpPulse Solana Quant &amp; pm-AMM Kit</h2>
+          <span class="price">$39</span>
+        </div>
+        <p class="mut" style="margin-top:6px">Complete Black-Scholes N(d2) binary option pricing engine, 3-venue spot oracle &amp; 1-tap Solana pm-AMM trading terminal.</p>
+        <ul>
+          <li><strong>3-Venue Median Oracle:</strong> Live Coinbase + Kraken + Solana On-Chain DEX spot aggregation with spread-bps outlier guard.</li>
+          <li><strong>Exact pm-AMM Curve Math:</strong> Accrued reserves (`L_eff = L_0·√(T−t)`), 2% USDC-leg fee quoting &amp; 1% slippage guard.</li>
+          <li><strong>Interactive Terminal UI:</strong> Gaussian curve visualizer, real-time IV slider, Quarter-Kelly sizer &amp; 1-Tap Burner Wallet.</li>
+          <li><strong>Deterministic Oracle Resolver:</strong> SHA-256 verifiable resolution CLI (`6/6` unit tests).</li>
+        </ul>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+          <a class="btn btn-yes" href="../">Open Live Demo ↗</a>
+          <button class="btn" onclick="copyWallet('sol')">Pay $39 USDC (Solana)</button>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2 style="font-size:15px">Direct USDC Sponsorship / License Settlement (Receive-Only Public Addresses)</h2>
+      <div class="box mono">
+        <div>Solana (USDC / USDT / SOL): <strong id="solAddr">7E1wB862XAQSTx6NFeJzAFCoUrz4Bb8NrenB5w45JqoY</strong></div>
+        <div style="margin-top:6px">Base / EVM (USDC): <strong id="baseAddr">0x4269b4AF231dF30d27e942b64eeB09E323D71930</strong></div>
+      </div>
+      <div id="toast" class="mut" style="margin-top:8px;color:var(--yes)"></div>
+    </section>
+  </div>
+  <script>
+    function copyWallet(kind) {
+      const addr = kind === "sol" ? document.getElementById("solAddr").textContent : document.getElementById("baseAddr").textContent;
+      navigator.clipboard.writeText(addr);
+      document.getElementById("toast").textContent = `Copied ${kind.toUpperCase()} USDC address: ${addr}`;
+    }
+  </script>
+</body>
+</html>
